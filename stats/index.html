@@ -1,0 +1,78 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex, nofollow">
+<meta name="referrer" content="no-referrer">
+<title>Stats</title>
+<style>
+:root { color-scheme: light dark; --bg: #f6f2ea; --surface: #fffdf8; --line: rgba(46,36,16,.18); --text: #1c1a17; --muted: #5f594e; --accent: #b4472a; }
+@media (prefers-color-scheme: dark) { :root { --bg: #171512; --surface: #1f1c18; --line: rgba(255,240,220,.18); --text: #f4efe6; --muted: #b5ad9f; --accent: #e2714f; } }
+* { box-sizing: border-box } html, body { height: 100%; margin: 0 }
+body { background: var(--bg); color: var(--text); font: 16px/1.5 ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif }
+form { max-width: 360px; margin: 18vh auto 0; padding: 24px; display: grid; gap: 12px; background: var(--surface); border: 1px solid var(--line); border-radius: 10px }
+h1 { margin: 0; font: 500 1.3rem Georgia, serif } p { margin: 0; color: var(--muted); font-size: .9rem }
+input[type=password] { width: 100%; padding: 10px 12px; border: 1px solid var(--line); border-radius: 8px; background: var(--bg); color: var(--text); font: inherit }
+label.keep { display: flex; gap: 8px; align-items: center; font-size: .9rem; color: var(--muted) }
+button { padding: 10px 14px; border: 0; border-radius: 8px; background: var(--accent); color: #fff; font-family: inherit; font-size: .95rem; font-weight: 600; cursor: pointer }
+button:disabled { opacity: .6 } .error { color: var(--accent); min-height: 1.2em }
+#board { display: none; height: 100% } #board iframe { width: 100%; height: calc(100% - 40px); border: 0; display: block }
+#bar { height: 40px; display: flex; align-items: center; justify-content: space-between; padding: 0 14px; font-size: .85rem; color: var(--muted); border-bottom: 1px solid var(--line) }
+#bar button { padding: 4px 10px; font-size: .8rem; background: transparent; color: var(--muted); border: 1px solid var(--line) }
+</style>
+</head>
+<body>
+<form id="lock">
+  <h1>Stats</h1>
+  <p>Visits to thehumanfriend.com.</p>
+  <input id="pw" type="password" autocomplete="current-password" placeholder="Password" aria-label="Password" required autofocus>
+  <label class="keep"><input id="keep" type="checkbox" checked> Remember this device</label>
+  <button id="go" type="submit">Open</button>
+  <p class="error" id="err" role="alert"></p>
+</form>
+<div id="board"><div id="bar"><span>thehumanfriend.com · visits</span><button id="out" type="button">Lock</button></div></div>
+<script>
+const BOX = {"salt":"1cUWK+Mmg6GD6LPGDV3Ufg==","iv":"75j+lOQ2pfVgG36B","data":"UAQaN/avB8Z9LpdfWvjVw1jGsZ1WSEDLNfCPLLrgbyYtx5bHfguqAnCruv4zrHSiI1/XLadgvya4WxipOQ==","rounds":600000};
+const KEPT = "stats-key";
+const bytes = (s) => Uint8Array.from(atob(s), (c) => c.charCodeAt(0));
+async function open(key) {
+  const plain = await crypto.subtle.decrypt({ name: "AES-GCM", iv: bytes(BOX.iv) }, key, bytes(BOX.data));
+  const url = new TextDecoder().decode(plain);
+  // Your own visits are not counted on the site from this browser on.
+  try { localStorage.setItem("umami.disabled", "1"); } catch {}
+  const frame = document.createElement("iframe");
+  frame.src = url; frame.title = "Website visits"; frame.referrerPolicy = "no-referrer";
+  document.getElementById("board").append(frame);
+  document.getElementById("lock").style.display = "none";
+  document.getElementById("board").style.display = "block";
+}
+async function derive(password) {
+  const base = await crypto.subtle.importKey("raw", new TextEncoder().encode(password), "PBKDF2", false, ["deriveKey"]);
+  return crypto.subtle.deriveKey({ name: "PBKDF2", hash: "SHA-256", salt: bytes(BOX.salt), iterations: BOX.rounds }, base, { name: "AES-GCM", length: 256 }, true, ["decrypt"]);
+}
+document.getElementById("lock").addEventListener("submit", async (event) => {
+  event.preventDefault();
+  const go = document.getElementById("go"), err = document.getElementById("err");
+  go.disabled = true; err.textContent = "";
+  try {
+    const key = await derive(document.getElementById("pw").value);
+    await open(key);
+    if (document.getElementById("keep").checked) {
+      const raw = await crypto.subtle.exportKey("raw", key);
+      localStorage.setItem(KEPT, JSON.stringify({ salt: BOX.salt, key: btoa(String.fromCharCode(...new Uint8Array(raw))) }));
+    }
+  } catch { err.textContent = "That password is not right."; }
+  go.disabled = false;
+});
+document.getElementById("out").addEventListener("click", () => { localStorage.removeItem(KEPT); location.reload(); });
+(async () => {
+  try {
+    const kept = JSON.parse(localStorage.getItem(KEPT) || "null");
+    if (!kept || kept.salt !== BOX.salt) return; // a new password makes old devices ask again
+    await open(await crypto.subtle.importKey("raw", bytes(kept.key), "AES-GCM", false, ["decrypt"]));
+  } catch { localStorage.removeItem(KEPT); }
+})();
+</script>
+</body>
+</html>
